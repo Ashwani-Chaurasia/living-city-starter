@@ -416,6 +416,92 @@ html[data-theme="dark"] .card-metric span { color: #b8c3cf; }
 .inspector-heading-actions { display: flex; align-items: center; gap: 6px; }
 .inspector-heading-actions .copy-button { min-height: 26px; padding: 0 7px; }
 .detail-actions { display: flex; gap: 6px; margin-top: 12px; }
+.drawer-tools { display: flex; gap: 5px; margin: 6px 0 2px; }
+.drawer-tools .copy-button { min-height: 28px; }
+.drawer-tools kbd { margin-left: 4px; color: var(--muted); font-size: 8px; }
+.xray-hud {
+  position: absolute;
+  z-index: 12;
+  left: 442px;
+  bottom: 18px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+  border: 1px solid rgba(136,169,192,.28);
+  border-radius: 9px;
+  background: rgba(10,16,24,.86);
+  color: #cbd7df;
+  font-size: 9px;
+  backdrop-filter: blur(10px);
+}
+.xray-hud > span:first-child { color: #88a9c0; font-weight: 850; letter-spacing: 1px; }
+.xray-hud strong { color: #eef4f7; }
+.xray-layer { opacity: 0; pointer-events: none; }
+.xray-layer.active { opacity: 1; }
+.hitbox {
+  fill: rgba(136,169,192,.055);
+  stroke: rgba(136,169,192,.82);
+  stroke-width: 1.2;
+  stroke-dasharray: 5 5;
+  vector-effect: non-scaling-stroke;
+  animation: telemetryDash 2.4s linear infinite;
+}
+.hitbox.locked { fill: rgba(217,74,74,.10); stroke: #d94a4a; }
+.command-palette {
+  position: fixed;
+  z-index: 110;
+  inset: 0;
+  display: grid;
+  place-items: start center;
+  padding-top: 15dvh;
+}
+.palette-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: rgba(8,12,18,.42);
+  backdrop-filter: blur(6px);
+}
+.palette-panel {
+  position: relative;
+  z-index: 111;
+  width: min(520px, calc(100vw - 32px));
+  border-radius: 16px;
+  padding: 8px;
+}
+.palette-panel input {
+  width: 100%;
+  height: 44px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--surface-solid);
+  color: var(--text);
+  padding: 0 12px;
+  outline: none;
+  font-size: 13px;
+}
+.command-list { display: grid; gap: 3px; margin-top: 6px; max-height: 280px; overflow-y: auto; }
+.command-list button {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  padding: 0 10px;
+  text-align: left;
+  font-size: 11px;
+}
+.command-list button.active,
+.command-list button:hover { background: var(--surface-2); }
+.command-list kbd { color: var(--muted); }
+.command-empty { padding: 12px; color: var(--muted); font-size: 11px; }
 .pin-indicator {
   padding: 2px 4px;
   border-radius: 5px;

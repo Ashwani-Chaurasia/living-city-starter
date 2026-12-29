@@ -14,6 +14,9 @@ let snapshotOffset = 0;
 const pinnedDistricts = new Set();
 const pendingActions = new Set();
 const flashedDistricts = new Set();
+let xrayEnabled = false;
+let lastPollRtt = null;
+const traceEvents = [];
 
 const mapPositions = {
   residential: { x: 520, y: 250 },
@@ -333,6 +336,7 @@ function renderMap() {
       if (event.key === "Enter" || event.key === " ") choose();
     });
   });
+  if (xrayEnabled) renderXray();
 }
 
 function selectDistrict(id, openDetails) {
@@ -405,6 +409,7 @@ function detailMetric(label, value) {
 async function triggerAction(id, action) {
   pendingActions.add(id);
   renderDistricts();
+  updateXrayHud();
   try {
     const response = await fetch(`${API}/api/districts/${id}/action`, {
       method: "POST",
@@ -421,10 +426,13 @@ async function triggerAction(id, action) {
     }, 1200);
     await Promise.all([fetchCity(), fetchEvents()]);
   } catch (error) {
+    traceEvents.unshift({ timestamp: Date.now(), type: "action_error", districtId: id, action, error: error.message });
+    traceEvents.splice(60);
     showToast(error.message || "Action failed", "error");
   } finally {
     pendingActions.delete(id);
     renderDistricts();
+    updateXrayHud();
   }
 }
 
@@ -578,13 +586,127 @@ function updateResilienceCounter() {
   if (successes) successes.textContent = String(retrySuccessCount);
 }
 
+function updateXrayHud() {
+  const hud = document.getElementById("xrayHud");
+  const rtt = document.getElementById("pollRtt");
+  const locks = document.getElementById("actionLockCount");
+  if (rtt) rtt.textContent = `RTT ${lastPollRtt == null ? "--" : lastPollRtt} ms`;
+  if (locks) locks.textContent = `${pendingActions.size} lock${pendingActions.size === 1 ? "" : "s"}`;
+  hud?.classList.toggle("hidden", !xrayEnabled);
+  if (xrayEnabled) renderXray();
+}
+
+function toggleXray(force) {
+  xrayEnabled = typeof force === "boolean" ? force : !xrayEnabled;
+  document.getElementById("xrayLayer")?.classList.toggle("active", xrayEnabled);
+  document.getElementById("cityMap")?.classList.toggle("xray-active", xrayEnabled);
+  const button = document.getElementById("toggleXray");
+  if (button) button.innerHTML = `X-Ray: ${xrayEnabled ? "On" : "Off"} <kbd>Alt+X</kbd>`;
+  updateXrayHud();
+}
+
+function renderXray() {
+  const layer = document.getElementById("xrayLayer");
+  if (!layer) return;
+  if (!xrayEnabled) { layer.innerHTML = ""; return; }
+  const bounds = {
+    residential: "M90 120H430V330H90Z",
+    commercial: "M430 120H920V330H430Z",
+    industrial: "M90 330H500V620H90Z",
+    green: "M500 330H920V620H500Z",
+  };
+  layer.innerHTML = (cityData?.districts || []).map((district) =>
+    `<path class="hitbox ${pendingActions.has(district.id) ? "locked" : ""}" d="${bounds[district.id] || ""}">
+      <title>${district.name}: ${pendingActions.has(district.id) ? "ACTION LOCK" : "hitbox idle"} · traffic ${district.traffic}</title>
+    </path>`
+  ).join("");
+}
+
+function exportTrace() {
+  const trace = {
+    exportedAt: new Date().toISOString(),
+    pollRttMs: lastPollRtt,
+    retryErrors: retryErrorCount,
+    successfulRecoveries: retrySuccessCount,
+    pendingActionLocks: [...pendingActions],
+    pinnedDistricts: [...pinnedDistricts],
+    snapshotHistory,
+    clientEvents: traceEvents,
+  };
+  const blob = new Blob([JSON.stringify(trace, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `living-city-trace-${Date.now()}.json`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+  showToast("Trace exported", "success");
+}
+
+const paletteCommands = [
+  { label: "Jump to Residential", keywords: "district residential", run: () => selectDistrict("residential", false) },
+  { label: "Jump to Commercial", keywords: "district commercial", run: () => selectDistrict("commercial", false) },
+  { label: "Jump to Industrial", keywords: "district industrial", run: () => selectDistrict("industrial", false) },
+  { label: "Jump to Green Zone", keywords: "district green", run: () => selectDistrict("green", false) },
+  { label: "Switch to Map", keywords: "map style", run: () => applyMapMode("map") },
+  { label: "Switch to Satellite", keywords: "satellite style", run: () => applyMapMode("satellite") },
+  { label: "Toggle Theme", keywords: "theme dark light", run: () => applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light") },
+  { label: "Toggle Telemetry X-Ray", keywords: "xray overlay alt", run: () => toggleXray() },
+];
+
+function openCommandPalette() {
+  const palette = document.getElementById("commandPalette");
+  palette.classList.remove("hidden");
+  const input = document.getElementById("commandInput");
+  input.value = "";
+  renderCommandList("");
+  setTimeout(() => input.focus(), 0);
+}
+
+function closeCommandPalette() {
+  document.getElementById("commandPalette").classList.add("hidden");
+}
+
+function renderCommandList(query) {
+  const list = document.getElementById("commandList");
+  const needle = query.trim().toLowerCase();
+  const matches = paletteCommands.filter((command) =>
+    `${command.label} ${command.keywords}`.toLowerCase().includes(needle)
+  );
+  list.innerHTML = matches.length
+    ? matches.map((command, index) =>
+      `<button type="button" data-command-index="${paletteCommands.indexOf(command)}" class="${index === 0 ? "active" : ""}">
+        <span>${command.label}</span><kbd>↵</kbd>
+      </button>`
+    ).join("")
+    : `<div class="command-empty">No matching commands</div>`;
+  list.querySelectorAll("button").forEach((button) => {
+    button.addEventListener("click", () => runPaletteCommand(Number(button.dataset.commandIndex)));
+  });
+}
+
+function runPaletteCommand(index) {
+  closeCommandPalette();
+  paletteCommands[index]?.run();
+}
+
 async function poll() {
+  const pollStartedAt = performance.now();
   try {
     await Promise.all([fetchCity(), fetchEvents(), fetchHistory()]);
+    lastPollRtt = Math.round(performance.now() - pollStartedAt);
+    traceEvents.unshift({ timestamp: Date.now(), type: "poll_success", rttMs: lastPollRtt });
+    traceEvents.splice(60);
     retrySuccessCount += 1;
     updateResilienceCounter();
+    updateXrayHud();
     setConnectionStatus(true);
   } catch (error) {
+    lastPollRtt = Math.round(performance.now() - pollStartedAt);
+    traceEvents.unshift({ timestamp: Date.now(), type: "poll_error", rttMs: lastPollRtt, error: error.message });
+    traceEvents.splice(60);
     retryErrorCount += 1;
     updateResilienceCounter();
     setConnectionStatus(false);
@@ -608,6 +730,8 @@ document.getElementById("themeToggle").addEventListener("click", () => {
   applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 });
 document.getElementById("openTelemetry").addEventListener("click", () => openModal("telemetryModal"));
+document.getElementById("toggleXray").addEventListener("click", () => toggleXray());
+document.getElementById("exportTrace").addEventListener("click", () => exportTrace());
 document.getElementById("snapshotRange").addEventListener("input", (event) => {
   showSnapshot(Number(event.target.value));
 });
@@ -630,8 +754,30 @@ document.getElementById("collapseInspector").addEventListener("click", () => {
 document.querySelectorAll("[data-close-modal]").forEach((button) => {
   button.addEventListener("click", () => closeModal(button.dataset.closeModal));
 });
+document.getElementById("commandInput").addEventListener("input", (event) => renderCommandList(event.target.value));
+document.getElementById("commandInput").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    const first = document.querySelector("#commandList button");
+    if (first) runPaletteCommand(Number(first.dataset.commandIndex));
+  }
+});
+document.querySelector(".palette-backdrop").addEventListener("click", closeCommandPalette);
 document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey && (event.key.toLowerCase() === "k" || event.code === "KeyK")) {
+    event.preventDefault();
+    openCommandPalette();
+    return;
+  }
+  if (event.altKey && event.key.toLowerCase() === "x") {
+    event.preventDefault();
+    toggleXray();
+    return;
+  }
   if (event.key === "Escape") {
+    if (!document.getElementById("commandPalette").classList.contains("hidden")) {
+      closeCommandPalette();
+      return;
+    }
     closeModal("telemetryModal");
     closeModal("detailModal");
     return;
