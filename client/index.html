@@ -1,0 +1,97 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Living City — Control Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div id="connectionBanner" class="banner banner-danger hidden" role="alert">
+    <span>Connection lost — showing last known data. Retrying automatically...</span>
+  </div>
+  <div id="alertBanner" class="banner banner-warning hidden" role="alert">
+    <span id="alertBannerText"></span>
+  </div>
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+  <div id="loadingOverlay" class="loading-overlay">
+    <div class="spinner"></div>
+    <p>Connecting to The Living City...</p>
+  </div>
+  <div class="container">
+    <header class="header">
+      <div>
+        <h1>The Living City</h1>
+        <p class="subtitle">Real-time municipal monitoring &amp; district control</p>
+      </div>
+      <div class="status-pill" id="liveStatus">
+        <span class="dot"></span>
+        <span id="liveStatusText">Live • Polling 2s</span>
+      </div>
+    </header>
+    <section class="summary-grid" aria-label="City summary">
+      <div class="summary-card">
+        <span class="summary-label">Happiness Score</span>
+        <div class="summary-value" id="avgHappiness">--</div>
+        <div class="progress-track"><div id="barHappiness" class="progress-fill"></div></div>
+      </div>
+      <div class="summary-card">
+        <span class="summary-label">Avg Traffic</span>
+        <div class="summary-value" id="avgTraffic">--</div>
+        <div class="progress-track"><div id="barTraffic" class="progress-fill"></div></div>
+      </div>
+      <div class="summary-card">
+        <span class="summary-label">Avg Power</span>
+        <div class="summary-value" id="avgPower">--</div>
+        <div class="progress-track"><div id="barPower" class="progress-fill"></div></div>
+      </div>
+      <div class="summary-card">
+        <span class="summary-label">Avg Pollution</span>
+        <div class="summary-value" id="avgPollution">--</div>
+        <div class="progress-track"><div id="barPollution" class="progress-fill"></div></div>
+      </div>
+    </section>
+    <section class="controls-bar">
+      <h2>Districts</h2>
+      <div class="controls-group">
+        <select id="filterSelect" aria-label="Filter districts">
+          <option value="all">Show: All Districts</option>
+          <option value="events">Show: Active Events Only</option>
+          <option value="power_off">Show: Power Off Only</option>
+        </select>
+        <select id="sortSelect" aria-label="Sort districts">
+          <option value="default">Sort: Default</option>
+          <option value="pollution_desc">Sort: Highest Pollution</option>
+          <option value="traffic_desc">Sort: Highest Traffic</option>
+          <option value="power_desc">Sort: Highest Power</option>
+        </select>
+      </div>
+    </section>
+    <main class="main-layout">
+      <section id="districtsGrid" class="districts-grid" aria-label="City districts"></section>
+      <aside class="sidebar">
+        <div class="panel">
+          <div class="panel-header"><h3>City Trends</h3><span class="muted">Last 20 readings</span></div>
+          <div class="chart-wrap"><canvas id="historyChart"></canvas></div>
+        </div>
+        <div class="panel event-log-panel">
+          <div class="panel-header"><h3>Event Log</h3><span class="muted">Newest first</span></div>
+          <ul id="eventLog" class="event-log"></ul>
+        </div>
+      </aside>
+    </main>
+  </div>
+  <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="detailTitle">District</h2>
+        <button id="closeModal" class="icon-btn" aria-label="Close detail panel">X</button>
+      </div>
+      <div id="detailBody"></div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
