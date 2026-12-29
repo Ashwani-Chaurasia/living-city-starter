@@ -1,141 +1,534 @@
-﻿const API = "http://localhost:4000";
-let cityData = null, eventsList = [], latestEventTimestamp = 0;
-const pendingActions = new Set(), flashedDistricts = new Set();
-let isFirstLoad = true, selectedDistrictId = null, historyChart = null;
+const API = "http://localhost:4000";
+let cityData = null;
+let eventsList = [];
+let latestEventTimestamp = 0;
+let selectedDistrictId = null;
+let historyChart = null;
+let isFirstLoad = true;
+let searchQuery = "";
+let mapMode = localStorage.getItem("living-city-map-mode") || "satellite";
+let retryErrorCount = 0;
+let retrySuccessCount = 0;
+const pendingActions = new Set();
+const flashedDistricts = new Set();
 
-const getLevelClass = (v) => (v <= 39 ? "low" : v <= 69 ? "medium" : "high");
-const formatTime = (ts) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const mapPositions = {
+  residential: { x: 520, y: 250 },
+  commercial: { x: 760, y: 250 },
+  industrial: { x: 520, y: 510 },
+  green: { x: 760, y: 510 },
+};
+
+const zoneRoutes = {
+  residential: "M240 210C320 210 330 405 448 405C448 320 448 250 448 210",
+  commercial: "M448 210C550 210 600 210 700 210C700 280 700 340 700 405",
+  industrial: "M448 405C390 405 330 405 240 405C240 460 240 520 278 590",
+  green: "M448 405C520 405 610 405 700 405C700 460 700 520 705 590",
+};
+
+const levelClass = (value) => value <= 39 ? "low" : value <= 69 ? "medium" : "high";
+const levelColor = (value) => value <= 39 ? "#20a464" : value <= 69 ? "#d4a72c" : "#d94a4a";
+
+function formatTime(timestamp) {
+  return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
 function formatDuration(startedAt) {
-  const s = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+  const seconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
-function showToast(msg, type = "success") {
-  const el = document.createElement("div");
-  el.className = `toast ${type}`;
-  el.textContent = msg;
-  document.getElementById("toastContainer").appendChild(el);
-  setTimeout(() => el.remove(), 3500);
+
+function showToast(message, type = "success") {
+  const toast = document.createElement("div");
+  toast.className = `toast ${type}`;
+  toast.textContent = message;
+  document.getElementById("toastContainer").appendChild(toast);
+  setTimeout(() => toast.remove(), 3500);
 }
+
 function setConnectionStatus(online) {
   document.getElementById("connectionBanner").classList.toggle("hidden", online);
   document.getElementById("liveStatus").classList.toggle("offline", !online);
-  document.getElementById("liveStatusText").textContent = online ? "Live • Polling 2s" : "Offline • Retrying";
+  document.getElementById("liveStatusText").textContent = online ? "Live · 2s" : "Offline · Retry";
 }
-function renderMetric(label, value) {
-  const lvl = getLevelClass(value);
-  return `<div class="metric"><div class="metric-row"><span>${label}</span><strong class="text-${lvl}">${value}</strong></div><div class="progress-track"><div class="progress-fill level-${lvl}" style="width:${value}%"></div></div></div>`;
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const button = document.getElementById("themeToggle");
+  button.setAttribute("aria-label", theme === "light" ? "Switch to dark theme" : "Switch to light theme");
+  localStorage.setItem("living-city-theme", theme);
+  if (historyChart) updateChartTheme();
 }
-function renderSummary(s) {
-  for (const [vId, bId, val] of [["avgHappiness","barHappiness",s.happiness],["avgTraffic","barTraffic",s.avgTraffic],["avgPower","barPower",s.avgPower],["avgPollution","barPollution",s.avgPollution]]) {
-    const lvl = getLevelClass(val);
-    document.getElementById(vId).textContent = val;
-    document.getElementById(vId).className = `summary-value text-${lvl}`;
-    document.getElementById(bId).style.width = `${val}%`;
-    document.getElementById(bId).className = `progress-fill level-${lvl}`;
+
+function initializeTheme() {
+  const saved = localStorage.getItem("living-city-theme");
+  applyTheme(saved === "dark" ? "dark" : "light");
+}
+
+function applyMapMode(mode) {
+  mapMode = mode === "map" ? "map" : "satellite";
+  localStorage.setItem("living-city-map-mode", mapMode);
+  const stage = document.querySelector(".map-stage");
+  stage.classList.toggle("satellite-mode", mapMode === "satellite");
+  stage.classList.toggle("map-mode", mapMode === "map");
+  document.querySelectorAll("#modeToggle button").forEach((button) => {
+    button.classList.toggle("active", button.dataset.mode === mapMode);
+  });
+}
+
+function filteredDistricts() {
+  if (!cityData) return [];
+  const filter = document.getElementById("filterSelect").value;
+  const sort = document.getElementById("sortSelect").value;
+  let districts = [...cityData.districts];
+  if (searchQuery) {
+    const query = searchQuery.toLowerCase();
+    districts = districts.filter((district) =>
+      district.name.toLowerCase().includes(query) ||
+      district.id.toLowerCase().includes(query)
+    );
   }
+  if (filter === "events") districts = districts.filter((district) => district.activeEvent);
+  if (filter === "power_off") districts = districts.filter((district) => !district.powerOn);
+  if (sort === "pollution_desc") districts.sort((a, b) => b.pollution - a.pollution);
+  if (sort === "traffic_desc") districts.sort((a, b) => b.traffic - a.traffic);
+  if (sort === "power_desc") districts.sort((a, b) => b.power - a.power);
+  return districts;
 }
-function renderAlertBanner(districts) {
-  const active = districts.filter((d) => d.activeEvent);
-  const banner = document.getElementById("alertBanner");
-  if (!active.length) return banner.classList.add("hidden");
-  document.getElementById("alertBannerText").textContent = "Active Event Alert: " + active.map((d) => `${d.name} (${d.activeEvent.type} • ${formatDuration(d.activeEvent.startedAt)})`).join(" | ");
-  banner.classList.remove("hidden");
+
+function renderSummary(summary) {
+  const values = [
+    ["avgHappiness", "barHappiness", summary.happiness],
+    ["avgTraffic", "barTraffic", summary.avgTraffic],
+    ["avgPower", "barPower", summary.avgPower],
+    ["avgPollution", "barPollution", summary.avgPollution],
+  ];
+
+  values.forEach(([valueId, barId, value]) => {
+    const level = levelClass(value);
+    const valueElement = document.getElementById(valueId);
+    valueElement.textContent = value;
+    valueElement.className = `text-${level}`;
+    const bar = document.getElementById(barId);
+    bar.style.width = `${value}%`;
+    bar.className = `level-${level}`;
+  });
 }
+
+function renderAlertStrip(districts) {
+  const active = districts.filter((district) => district.activeEvent);
+  const strip = document.getElementById("alertStrip");
+  if (!active.length) {
+    strip.classList.add("hidden");
+    return;
+  }
+  const visible = active.slice(0, 2);
+  document.getElementById("alertStripText").textContent = visible
+    .map((district) => `${district.activeEvent.type} · ${district.name} · ${formatDuration(district.activeEvent.startedAt)}`)
+    .join("   /   ") + (active.length > 2 ? `   /   +${active.length - 2} active` : "");
+  strip.classList.remove("hidden");
+}
+
 function renderDistricts() {
   if (!cityData) return;
-  const f = document.getElementById("filterSelect").value, s = document.getElementById("sortSelect").value;
-  let list = [...cityData.districts];
-  if (f === "events") list = list.filter((d) => d.activeEvent);
-  if (f === "power_off") list = list.filter((d) => !d.powerOn);
-  if (s === "pollution_desc") list.sort((a, b) => b.pollution - a.pollution);
-  if (s === "traffic_desc") list.sort((a, b) => b.traffic - a.traffic);
-  if (s === "power_desc") list.sort((a, b) => b.power - a.power);
+  const districts = filteredDistricts();
+  document.getElementById("districtCount").textContent = `${districts.length} zone${districts.length === 1 ? "" : "s"}`;
+  const list = document.getElementById("districtsList");
 
-  const grid = document.getElementById("districtsGrid");
-  if (!list.length) return void (grid.innerHTML = `<div class="panel" style="grid-column:1/-1;text-align:center;">No districts match filter.</div>`);
+  if (!districts.length) {
+    list.innerHTML = `<div class="district-card" style="display:block;text-align:center;cursor:default;">No districts match this view.</div>`;
+  } else {
+    list.innerHTML = districts.map((district) => {
+      const busy = pendingActions.has(district.id);
+      const flash = flashedDistricts.has(district.id);
+      const classes = [
+        "district-card",
+        !district.powerOn ? "power-off" : "",
+        flash ? "action-flash" : "",
+        selectedDistrictId === district.id ? "selected" : "",
+      ].filter(Boolean).join(" ");
+      const eventTag = district.activeEvent
+        ? `<div class="event-tag">${district.activeEvent.type} · ${formatDuration(district.activeEvent.startedAt)}</div>`
+        : "";
+      return `
+        <article class="${classes}" data-id="${district.id}">
+          <div class="district-card-header">
+            <h3>${district.name}</h3>
+            <span class="status-label ${district.powerOn ? "" : "off"}"><i></i>${district.powerOn ? "Power On" : "Power Off"}</span>
+          </div>
+          ${eventTag}
+          <div class="card-metrics">
+            ${metricMarkup("Traffic", district.traffic)}
+            ${metricMarkup("Power", district.power)}
+            ${metricMarkup("Pollution", district.pollution)}
+          </div>
+          <div class="card-actions">
+            <button class="action-btn" data-action="add_bus" data-district="${district.id}" ${busy ? "disabled" : ""}>Add Bus</button>
+            <button class="action-btn" data-action="plant_trees" data-district="${district.id}" ${busy || !district.powerOn ? "disabled" : ""}>Trees</button>
+            <button class="action-btn" data-action="toggle_power" data-district="${district.id}" ${busy ? "disabled" : ""}>${district.powerOn ? "Power Off" : "Power On"}</button>
+          </div>
+        </article>`;
+    }).join("");
+  }
 
-  grid.innerHTML = list.map((d) => {
-    const busy = pendingActions.has(d.id), flash = flashedDistricts.has(d.id);
-    const cls = ["district-card", !d.powerOn ? "power-off" : "", d.activeEvent ? "has-event" : "", flash ? "action-flash" : ""].filter(Boolean).join(" ");
-    const ev = d.activeEvent ? `<div class="badge-event">${d.activeEvent.type} • ${formatDuration(d.activeEvent.startedAt)}</div>` : "";
-    return `<article class="${cls}" data-id="${d.id}">
-      <div class="card-header"><span class="card-title">${d.name}</span><span class="badge ${d.powerOn ? "badge-on" : "badge-off"}">${d.powerOn ? "Power On" : "Power Off"}</span></div>
-      ${ev}${renderMetric("Traffic", d.traffic)}${renderMetric("Power", d.power)}${renderMetric("Pollution", d.pollution)}
-      <div class="actions-row">
-        <button class="action-btn" data-action="add_bus" data-district="${d.id}" ${busy ? "disabled" : ""}>Add Bus</button>
-        <button class="action-btn" data-action="plant_trees" data-district="${d.id}" ${busy || !d.powerOn ? "disabled" : ""}>Trees</button>
-        <button class="action-btn" data-action="toggle_power" data-district="${d.id}" ${busy ? "disabled" : ""}>${d.powerOn ? "Power Off" : "Power On"}</button>
-      </div>
-    </article>`;
+  list.querySelectorAll(".district-card[data-id]").forEach((card) => {
+    const syncHover = (hovered) => {
+      card.classList.toggle("hovered", hovered);
+      const pin = document.querySelector(`.map-pin[data-id="${card.dataset.id}"]`);
+      pin?.classList.toggle("hovered", hovered);
+    };
+    card.addEventListener("mouseenter", () => syncHover(true));
+    card.addEventListener("mouseleave", () => syncHover(false));
+    card.addEventListener("click", (event) => {
+      if (!event.target.closest("button")) selectDistrict(card.dataset.id, true);
+    });
+  });
+  list.querySelectorAll(".action-btn").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      triggerAction(button.dataset.district, button.dataset.action);
+    });
+  });
+  renderMap();
+}
+
+function metricMarkup(label, value) {
+  return `<div class="card-metric"><span>${label}</span><strong class="text-${levelClass(value)}">${value}</strong></div>`;
+}
+
+function renderFlowParticles() {
+  const particleLayer = document.getElementById("particleLayer");
+  if (!particleLayer || !cityData) return;
+  const roads = [
+    "M48 390H952",
+    "M430 76V646",
+    "M500 76V646",
+    "M48 330H952",
+    "M48 620H952",
+    "M210 76V646",
+    "M760 76V646",
+  ];
+  const districtIds = ["commercial", "residential", "industrial", "residential", "green", "commercial", "green"];
+  particleLayer.innerHTML = roads.map((path, roadIndex) => {
+    const district = cityData.districts.find((item) => item.id === districtIds[roadIndex]);
+    if (!district) return "";
+    const duration = Math.max(3.2, 8.2 - district.traffic * 0.055);
+    const dimmed = !district.powerOn;
+    return `<circle class="flow-particle ${dimmed ? "dimmed" : ""}" r="2.2">
+      <animateMotion dur="${duration.toFixed(1)}s" repeatCount="indefinite" path="${path}" begin="${(-roadIndex * 0.7).toFixed(1)}s"/>
+    </circle>`;
+  }).join("");
+}
+
+function renderTelemetryArcs() {
+  if (!cityData) return;
+  const district = cityData.districts.find((item) => item.id === selectedDistrictId);
+  const routeLayer = document.getElementById("routeLayer");
+  if (!district) return;
+  const position = mapPositions[district.id];
+  const sources = district.id === "residential" || district.id === "industrial"
+    ? "M430 390 C470 390 470 330 500 330"
+    : "M500 330 C510 360 560 390 610 390";
+  const arc = `<path class="telemetry-arc" d="${sources} C${position.x - 70} ${position.y - 40} ${position.x - 20} ${position.y - 15} ${position.x} ${position.y}"/>`;
+  routeLayer.insertAdjacentHTML("beforeend", arc);
+}
+
+function renderMap() {
+  if (!cityData) return;
+  const visibleIds = new Set(filteredDistricts().map((district) => district.id));
+  const pinLayer = document.getElementById("pinLayer");
+  const routeLayer = document.getElementById("routeLayer");
+  const particleLayer = document.getElementById("particleLayer");
+
+  document.querySelectorAll(".zone").forEach((zone) => {
+    const id = zone.id.replace("zone-", "");
+    const district = cityData.districts.find((item) => item.id === id);
+    zone.classList.toggle("selected", id === selectedDistrictId);
+    zone.classList.toggle("power-off", district ? !district.powerOn : false);
+  });
+
+  routeLayer.innerHTML = cityData.districts.map((district) => {
+    const visible = visibleIds.has(district.id);
+    return `<path d="${zoneRoutes[district.id]}" class="${selectedDistrictId === district.id && visible ? "visible" : ""}"></path>`;
   }).join("");
 
-  grid.querySelectorAll(".district-card").forEach((c) => c.addEventListener("click", (e) => { if (!e.target.closest("button")) openDetailModal(c.dataset.id); }));
-  grid.querySelectorAll(".action-btn").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); triggerAction(b.dataset.district, b.dataset.action); }));
+  renderTelemetryArcs();
+  renderFlowParticles();
+
+  const trafficById = Object.fromEntries(cityData.districts.map((district) => [district.id, district]));
+  document.querySelectorAll(".roads path").forEach((road, index) => {
+    const district = [trafficById.commercial, trafficById.commercial, trafficById.industrial,
+      trafficById.residential, trafficById.green, trafficById.residential, trafficById.commercial][index];
+    road.style.stroke = district ? levelColor(district.traffic) : "#9aa6af";
+    const activeJam = district?.activeEvent?.type === "TRAFFIC_JAM";
+    road.style.opacity = district && !district.powerOn ? ".22" : activeJam ? ".58" : ".34";
+    road.style.strokeWidth = activeJam ? "2.5" : "1.8";
+  });
+
+  const residentialPowered = cityData.districts.find((district) => district.id === "residential")?.powerOn;
+  const commercialPowered = cityData.districts.find((district) => district.id === "commercial")?.powerOn;
+  const industrialPowered = cityData.districts.find((district) => district.id === "industrial")?.powerOn;
+  const greenPowered = cityData.districts.find((district) => district.id === "green")?.powerOn;
+  document.querySelectorAll(".aerial-blocks rect").forEach((block, index) => {
+    const powered = index < 3 ? residentialPowered : index < 7 ? commercialPowered : index < 10 ? industrialPowered : greenPowered;
+    block.classList.toggle("outage-dim", !powered);
+  });
+
+  pinLayer.innerHTML = cityData.districts.map((district) => {
+    if (!visibleIds.has(district.id)) return "";
+    const position = mapPositions[district.id];
+    const color = levelColor(district.traffic);
+    const eventPulse = district.activeEvent
+      ? `<circle class="pin-pulse" cx="${position.x}" cy="${position.y}" stroke="${district.activeEvent.type === "POWER_OUTAGE" ? "#d94a4a" : color}"></circle>`
+      : "";
+    const eventCode = district.activeEvent?.type === "TRAFFIC_JAM"
+      ? "JAM"
+      : district.activeEvent?.type === "POWER_OUTAGE" ? "OUT" : "";
+    const eventCopy = district.activeEvent
+      ? ` · ${eventCode} ${formatDuration(district.activeEvent.startedAt)}`
+      : "";
+    return `
+      <g class="map-pin ${district.powerOn ? "" : "power-off"}" data-id="${district.id}" role="button" tabindex="0" aria-label="${district.name}, traffic ${district.traffic}">
+        ${eventPulse}
+        <circle class="pin-core" cx="${position.x}" cy="${position.y}" r="16" fill="${color}"></circle>
+        <text class="pin-label" x="${position.x}" y="${position.y - 38}" text-anchor="middle">${district.name}</text>
+        <text class="pin-sublabel" x="${position.x}" y="${position.y - 23}" text-anchor="middle">${district.traffic}${eventCopy}</text>
+      </g>`;
+  }).join("");
+
+  pinLayer.querySelectorAll(".map-pin").forEach((pin) => {
+    const choose = () => selectDistrict(pin.dataset.id, true);
+    const syncHover = (hovered) => {
+      pin.classList.toggle("hovered", hovered);
+      const card = document.querySelector(`.district-card[data-id="${pin.dataset.id}"]`);
+      card?.classList.toggle("hovered", hovered);
+    };
+    pin.addEventListener("mouseenter", () => syncHover(true));
+    pin.addEventListener("mouseleave", () => syncHover(false));
+    pin.addEventListener("click", choose);
+    pin.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") choose();
+    });
+  });
 }
+
+function selectDistrict(id, openDetails) {
+  selectedDistrictId = id;
+  renderDistricts();
+  if (openDetails) openDetailModal(id);
+}
+
 function renderEvents() {
-  const ul = document.getElementById("eventLog");
-  ul.innerHTML = eventsList.length ? eventsList.map((ev) => `<li class="log-item log-${ev.type}"><div class="log-meta"><strong>${ev.type}</strong><span>${formatTime(ev.timestamp)}</span></div><div>${ev.message}</div></li>`).join("") : `<li class="log-item muted">No events yet.</li>`;
+  const log = document.getElementById("eventLog");
+  log.innerHTML = eventsList.length
+    ? eventsList.map((event) => `
+      <li class="log-item log-${event.type}">
+        <div class="log-meta"><strong>${event.type}</strong><span>${formatTime(event.timestamp)}</span></div>
+        <div>${event.message}</div>
+      </li>`).join("")
+    : `<li class="log-item">No events yet.</li>`;
 }
-function openDetailModal(id) { selectedDistrictId = id; updateDetailModal(); document.getElementById("detailModal").classList.remove("hidden"); }
+
+function openModal(id) {
+  document.getElementById(id).classList.remove("hidden");
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.add("hidden");
+  if (id === "detailModal") selectedDistrictId = null;
+  renderDistricts();
+}
+
+function openDetailModal(id) {
+  selectedDistrictId = id;
+  updateDetailModal();
+  openModal("detailModal");
+}
+
 function updateDetailModal() {
-  const d = cityData?.districts.find((x) => x.id === selectedDistrictId);
-  if (!d) return;
-  document.getElementById("detailTitle").textContent = `${d.name} District`;
-  document.getElementById("detailBody").innerHTML = `<p class="muted" style="margin-bottom:0.8rem;">Status: <strong>${d.powerOn ? "Online" : "Powered Off"}</strong></p>${d.activeEvent ? `<div class="badge-event">${d.activeEvent.type} • ${formatDuration(d.activeEvent.startedAt)}</div>` : ""}${renderMetric("Traffic", d.traffic)}${renderMetric("Power", d.power)}${renderMetric("Pollution", d.pollution)}`;
+  if (!cityData) return;
+  const district = cityData.districts.find((item) => item.id === selectedDistrictId);
+  if (!district) return;
+  document.getElementById("detailTitle").textContent = district.name;
+  const eventText = district.activeEvent
+    ? `<div class="event-tag" style="margin:0 0 10px">${district.activeEvent.type} · ${formatDuration(district.activeEvent.startedAt)}</div>`
+    : "";
+  document.getElementById("detailBody").innerHTML = `
+    <p class="detail-status">Power status: <strong>${district.powerOn ? "Online" : "Powered Off"}</strong></p>
+    ${eventText}
+    <div class="detail-metrics">
+      ${detailMetric("Traffic", district.traffic)}
+      ${detailMetric("Power", district.power)}
+      ${detailMetric("Pollution", district.pollution)}
+    </div>`;
 }
+
+function detailMetric(label, value) {
+  return `<div class="detail-metric"><span>${label}</span><strong class="text-${levelClass(value)}">${value}</strong></div>`;
+}
+
 async function triggerAction(id, action) {
-  pendingActions.add(id); renderDistricts();
+  pendingActions.add(id);
+  renderDistricts();
   try {
-    const res = await fetch(`${API}/api/districts/${id}/action`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "Action failed");
-    showToast(data.message || "Success", "success");
-    flashedDistricts.add(id); setTimeout(() => { flashedDistricts.delete(id); renderDistricts(); }, 1200);
+    const response = await fetch(`${API}/api/districts/${id}/action`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Action failed");
+    showToast(data.message || "Action completed", "success");
+    flashedDistricts.add(id);
+    setTimeout(() => {
+      flashedDistricts.delete(id);
+      renderDistricts();
+    }, 1200);
     await Promise.all([fetchCity(), fetchEvents()]);
-  } catch (err) { showToast(err.message, "error"); }
-  finally { pendingActions.delete(id); renderDistricts(); }
+  } catch (error) {
+    showToast(error.message || "Action failed", "error");
+  } finally {
+    pendingActions.delete(id);
+    renderDistricts();
+  }
 }
+
 async function fetchCity() {
-  const res = await fetch(`${API}/api/city`);
-  if (!res.ok) throw new Error("City fetch failed");
-  cityData = await res.json();
-  renderSummary(cityData.summary); renderAlertBanner(cityData.districts); renderDistricts(); updateDetailModal();
+  const response = await fetch(`${API}/api/city`);
+  if (!response.ok) throw new Error("City fetch failed");
+  cityData = await response.json();
+  renderSummary(cityData.summary);
+  renderAlertStrip(cityData.districts);
+  renderDistricts();
+  updateDetailModal();
 }
+
 async function fetchEvents() {
-  const url = latestEventTimestamp ? `${API}/api/events?since=${latestEventTimestamp}` : `${API}/api/events`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error("Events fetch failed");
-  const rows = await res.json();
+  const url = latestEventTimestamp
+    ? `${API}/api/events?since=${latestEventTimestamp}`
+    : `${API}/api/events`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Events fetch failed");
+  const rows = await response.json();
   if (rows.length) {
-    latestEventTimestamp = Math.max(latestEventTimestamp, ...rows.map((e) => e.timestamp));
-    const seen = new Set(eventsList.map((e) => e.id));
-    eventsList = [...rows.filter((e) => !seen.has(e.id)).reverse(), ...eventsList].slice(0, 60);
+    latestEventTimestamp = Math.max(latestEventTimestamp, ...rows.map((event) => event.timestamp));
+    const seen = new Set(eventsList.map((event) => event.id));
+    eventsList = [...rows.filter((event) => !seen.has(event.id)).reverse(), ...eventsList].slice(0, 60);
   }
   renderEvents();
 }
+
+function updateChartTheme() {
+  if (!historyChart) return;
+  const dark = document.documentElement.dataset.theme === "dark";
+  historyChart.options.scales.x.ticks.color = dark ? "#9aa7b6" : "#718096";
+  historyChart.options.scales.y.ticks.color = dark ? "#9aa7b6" : "#718096";
+  historyChart.options.scales.x.grid.color = dark ? "rgba(188,202,220,.08)" : "rgba(67,84,105,.10)";
+  historyChart.options.scales.y.grid.color = dark ? "rgba(188,202,220,.08)" : "rgba(67,84,105,.10)";
+  historyChart.update();
+}
+
 async function fetchHistory() {
-  const res = await fetch(`${API}/api/city/history?limit=20`);
-  if (!res.ok) throw new Error("History fetch failed");
-  const rows = await res.json();
-  const labels = rows.map((h) => formatTime(h.timestamp));
-  const happiness = rows.map((h) => h.happiness), pollution = rows.map((h) => h.avgPollution);
-  const ctx = document.getElementById("historyChart").getContext("2d");
+  const response = await fetch(`${API}/api/city/history?limit=20`);
+  if (!response.ok) throw new Error("History fetch failed");
+  const rows = await response.json();
+  const labels = rows.map((history) => formatTime(history.timestamp));
+  const happiness = rows.map((history) => history.happiness);
+  const pollution = rows.map((history) => history.avgPollution);
+  const context = document.getElementById("historyChart").getContext("2d");
+
   if (!historyChart) {
-    historyChart = new Chart(ctx, { type: "line", data: { labels, datasets: [
-      { label: "Happiness", data: happiness, borderColor: "#22c55e", tension: 0.3 },
-      { label: "Pollution", data: pollution, borderColor: "#ef4444", tension: 0.3 },
-    ]}, options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 100 } } } });
+    historyChart = new Chart(context, {
+      type: "line",
+      data: {
+        labels,
+        datasets: [
+          { label: "Happiness", data: happiness, borderColor: "#20a464", backgroundColor: "rgba(32,164,100,.08)", fill: true, tension: 0.35, pointRadius: 1.5 },
+          { label: "Pollution", data: pollution, borderColor: "#d94a4a", backgroundColor: "rgba(217,74,74,.07)", fill: true, tension: 0.35, pointRadius: 1.5 },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        interaction: { intersect: false, mode: "index" },
+        plugins: { legend: { labels: { usePointStyle: true, boxWidth: 7, font: { family: "Segoe UI", size: 10 } } } },
+        scales: {
+          x: { grid: { display: false }, ticks: { maxTicksLimit: 6, font: { size: 9 } } },
+          y: { min: 0, max: 100, grid: { drawBorder: false }, ticks: { font: { size: 9 } } },
+        },
+      },
+    });
   } else {
-    historyChart.data.labels = labels; historyChart.data.datasets[0].data = happiness; historyChart.data.datasets[1].data = pollution; historyChart.update();
+    historyChart.data.labels = labels;
+    historyChart.data.datasets[0].data = happiness;
+    historyChart.data.datasets[1].data = pollution;
+    historyChart.update();
+  }
+  updateChartTheme();
+}
+
+function updateResilienceCounter() {
+  const errors = document.getElementById("retryErrorCount");
+  const successes = document.getElementById("retrySuccessCount");
+  if (errors) errors.textContent = String(retryErrorCount);
+  if (successes) successes.textContent = String(retrySuccessCount);
+}
+
+async function poll() {
+  try {
+    await Promise.all([fetchCity(), fetchEvents(), fetchHistory()]);
+    retrySuccessCount += 1;
+    updateResilienceCounter();
+    setConnectionStatus(true);
+  } catch (error) {
+    retryErrorCount += 1;
+    updateResilienceCounter();
+    setConnectionStatus(false);
+  } finally {
+    if (isFirstLoad) {
+      isFirstLoad = false;
+      document.getElementById("loadingOverlay").classList.add("hidden");
+    }
   }
 }
-async function poll() {
-  try { await Promise.all([fetchCity(), fetchEvents(), fetchHistory()]); setConnectionStatus(true); }
-  catch { setConnectionStatus(false); }
-  finally { if (isFirstLoad) { isFirstLoad = false; document.getElementById("loadingOverlay").classList.add("hidden"); } }
-}
+
+initializeTheme();
+applyMapMode(mapMode);
+updateResilienceCounter();
+document.querySelectorAll("#modeToggle button").forEach((button) => {
+  button.addEventListener("click", () => applyMapMode(button.dataset.mode));
+});
 document.getElementById("filterSelect").addEventListener("change", renderDistricts);
 document.getElementById("sortSelect").addEventListener("change", renderDistricts);
-document.getElementById("closeModal").addEventListener("click", () => { selectedDistrictId = null; document.getElementById("detailModal").classList.add("hidden"); });
-document.getElementById("modalBackdrop").addEventListener("click", () => { selectedDistrictId = null; document.getElementById("detailModal").classList.add("hidden"); });
-poll(); setInterval(poll, 2000);
+document.getElementById("themeToggle").addEventListener("click", () => {
+  applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+});
+document.getElementById("openTelemetry").addEventListener("click", () => openModal("telemetryModal"));
+document.getElementById("collapseInspector").addEventListener("click", () => {
+  document.getElementById("inspector").classList.toggle("collapsed");
+});
+document.querySelectorAll("[data-close-modal]").forEach((button) => {
+  button.addEventListener("click", () => closeModal(button.dataset.closeModal));
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    closeModal("telemetryModal");
+    closeModal("detailModal");
+    return;
+  }
+  if (/^[1-4]$/.test(event.key)) {
+    const districts = ["residential", "commercial", "industrial", "green"];
+    const id = districts[Number(event.key) - 1];
+    if (cityData?.districts.some((district) => district.id === id)) selectDistrict(id, false);
+  }
+});
+
+poll();
+setInterval(poll, 2000);
+setInterval(() => {
+  renderAlertStrip(cityData?.districts || []);
+  renderDistricts();
+  updateDetailModal();
+}, 1000);

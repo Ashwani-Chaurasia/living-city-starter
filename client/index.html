@@ -1,97 +1,219 @@
-﻿<!DOCTYPE html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>The Living City — Control Dashboard</title>
+  <title>The Living City — Spatial Telemetry</title>
   <link rel="stylesheet" href="styles.css" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
-  <div id="connectionBanner" class="banner banner-danger hidden" role="alert">
-    <span>Connection lost — showing last known data. Retrying automatically...</span>
+  <div id="loadingOverlay" class="loading-overlay" role="status">
+    <div class="spinner"></div>
+    <p>Connecting to the city grid</p>
   </div>
-  <div id="alertBanner" class="banner banner-warning hidden" role="alert">
-    <span id="alertBannerText"></span>
+
+  <div id="connectionBanner" class="connection-banner hidden" role="alert">
+    <span class="connection-dot"></span>
+    <strong>Connection lost</strong>
+    <span>Showing last known data · Retrying automatically</span>
   </div>
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
-  <div id="loadingOverlay" class="loading-overlay">
-    <div class="spinner"></div>
-    <p>Connecting to The Living City...</p>
-  </div>
-  <div class="container">
-    <header class="header">
-      <div>
-        <h1>The Living City</h1>
-        <p class="subtitle">Real-time municipal monitoring &amp; district control</p>
+
+  <main class="spatial-shell">
+    <header class="command-bar glass">
+      <div class="brand-mark" aria-label="The Living City">
+        <span><strong>Living</strong><small>City</small></span>
       </div>
-      <div class="status-pill" id="liveStatus">
-        <span class="dot"></span>
-        <span id="liveStatusText">Live • Polling 2s</span>
-      </div>
-    </header>
-    <section class="summary-grid" aria-label="City summary">
-      <div class="summary-card">
-        <span class="summary-label">Happiness Score</span>
-        <div class="summary-value" id="avgHappiness">--</div>
-        <div class="progress-track"><div id="barHappiness" class="progress-fill"></div></div>
-      </div>
-      <div class="summary-card">
-        <span class="summary-label">Avg Traffic</span>
-        <div class="summary-value" id="avgTraffic">--</div>
-        <div class="progress-track"><div id="barTraffic" class="progress-fill"></div></div>
-      </div>
-      <div class="summary-card">
-        <span class="summary-label">Avg Power</span>
-        <div class="summary-value" id="avgPower">--</div>
-        <div class="progress-track"><div id="barPower" class="progress-fill"></div></div>
-      </div>
-      <div class="summary-card">
-        <span class="summary-label">Avg Pollution</span>
-        <div class="summary-value" id="avgPollution">--</div>
-        <div class="progress-track"><div id="barPollution" class="progress-fill"></div></div>
-      </div>
-    </section>
-    <section class="controls-bar">
-      <h2>Districts</h2>
-      <div class="controls-group">
+
+      <div class="command-controls">
         <select id="filterSelect" aria-label="Filter districts">
-          <option value="all">Show: All Districts</option>
-          <option value="events">Show: Active Events Only</option>
-          <option value="power_off">Show: Power Off Only</option>
+          <option value="all">All Districts</option>
+          <option value="events">Active Events</option>
+          <option value="power_off">Power Off</option>
         </select>
         <select id="sortSelect" aria-label="Sort districts">
           <option value="default">Sort: Default</option>
-          <option value="pollution_desc">Sort: Highest Pollution</option>
-          <option value="traffic_desc">Sort: Highest Traffic</option>
-          <option value="power_desc">Sort: Highest Power</option>
+          <option value="pollution_desc">Highest Pollution</option>
+          <option value="traffic_desc">Highest Traffic</option>
+          <option value="power_desc">Highest Power</option>
         </select>
       </div>
-    </section>
-    <main class="main-layout">
-      <section id="districtsGrid" class="districts-grid" aria-label="City districts"></section>
-      <aside class="sidebar">
-        <div class="panel">
-          <div class="panel-header"><h3>City Trends</h3><span class="muted">Last 20 readings</span></div>
-          <div class="chart-wrap"><canvas id="historyChart"></canvas></div>
-        </div>
-        <div class="panel event-log-panel">
-          <div class="panel-header"><h3>Event Log</h3><span class="muted">Newest first</span></div>
-          <ul id="eventLog" class="event-log"></ul>
-        </div>
-      </aside>
-    </main>
-  </div>
-  <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true">
-    <div class="modal-backdrop" id="modalBackdrop"></div>
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 id="detailTitle">District</h2>
-        <button id="closeModal" class="icon-btn" aria-label="Close detail panel">X</button>
+
+      <div class="mode-toggle" id="modeToggle" role="group" aria-label="Map style">
+        <button type="button" data-mode="map">Map</button>
+        <button type="button" data-mode="satellite" class="active">Satellite</button>
       </div>
-      <div id="detailBody"></div>
-    </div>
+
+      <div class="command-actions">
+        <div id="liveStatus" class="live-pill">
+          <span class="live-dot"></span>
+          <span id="liveStatusText">Live · 2s</span>
+        </div>
+        <button id="themeToggle" class="icon-button" type="button" aria-label="Switch to dark theme" title="Toggle theme">
+          <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section id="alertStrip" class="alert-strip hidden" aria-live="polite">
+      <span class="alert-pulse"></span>
+      <div id="alertStripText"></div>
+    </section>
+
+    <section class="map-stage" aria-label="Interactive city map">
+      <svg id="cityMap" class="city-map" viewBox="0 0 1000 700" role="img" aria-label="The Living City district map">
+        <defs>
+          <pattern id="satelliteGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+            <path d="M24 0H0V24" fill="none" stroke="rgba(177,190,198,.06)" stroke-width=".8"/>
+          </pattern>
+          <pattern id="roofPattern" width="18" height="18" patternUnits="userSpaceOnUse">
+            <rect width="18" height="18" fill="#26313c"/>
+            <path d="M0 9H18M9 0V18" stroke="#34414d" stroke-width=".8"/>
+          </pattern>
+          <filter id="pinShadow" x="-100%" y="-100%" width="300%" height="300%">
+            <feDropShadow dx="0" dy="5" stdDeviation="5" flood-opacity=".24"/>
+          </filter>
+        </defs>
+        <rect width="1000" height="700" fill="var(--map-base)" />
+        <rect width="1000" height="700" fill="url(#satelliteGrid)" />
+        <path class="river" d="M-40 575C170 520 250 610 430 560C610 510 690 600 1040 520V700H-40Z" />
+        <g class="aerial-blocks">
+          <rect x="105" y="135" width="68" height="50" rx="4"/>
+          <rect x="190" y="135" width="92" height="50" rx="4"/>
+          <rect x="300" y="135" width="98" height="50" rx="4"/>
+          <rect x="455" y="135" width="82" height="50" rx="4"/>
+          <rect x="554" y="135" width="112" height="50" rx="4"/>
+          <rect x="684" y="135" width="72" height="50" rx="4"/>
+          <rect x="774" y="135" width="112" height="50" rx="4"/>
+          <rect x="105" y="350" width="118" height="62" rx="5"/>
+          <rect x="245" y="350" width="75" height="62" rx="5"/>
+          <rect x="342" y="350" width="112" height="62" rx="5"/>
+          <rect x="522" y="350" width="92" height="62" rx="5"/>
+          <rect x="632" y="350" width="118" height="62" rx="5"/>
+          <rect x="768" y="350" width="118" height="62" rx="5"/>
+        </g>
+        <g class="canopy" aria-hidden="true">
+          <circle cx="520" cy="225" r="13"/><circle cx="548" cy="238" r="11"/><circle cx="572" cy="220" r="15"/>
+          <circle cx="820" cy="205" r="14"/><circle cx="846" cy="220" r="12"/><circle cx="865" cy="198" r="10"/>
+          <circle cx="548" cy="470" r="16"/><circle cx="575" cy="488" r="12"/><circle cx="598" cy="462" r="14"/>
+          <circle cx="828" cy="455" r="15"/><circle cx="858" cy="470" r="13"/><circle cx="876" cy="445" r="11"/>
+          <circle cx="670" cy="540" r="12"/><circle cx="690" cy="526" r="10"/><circle cx="710" cy="548" r="14"/>
+        </g>
+        <g class="district-zones">
+          <path id="zone-residential" d="M90 120H430V330H90Z" class="zone residential" />
+          <path id="zone-commercial" d="M430 120H920V330H430Z" class="zone commercial" />
+          <path id="zone-industrial" d="M90 330H500V620H90Z" class="zone industrial" />
+          <path id="zone-green" d="M500 330H920V620H500Z" class="zone green" />
+        </g>
+        <g class="block-grid">
+          <path d="M118 145H402M118 215H402M118 285H402M175 120V330M260 120V330M345 120V330"/>
+          <path d="M458 145H890M458 215H890M458 285H890M530 120V330M620 120V330M710 120V330M810 120V330"/>
+          <path d="M118 355H475M118 425H475M118 495H475M118 565H475M175 330V620M270 330V620M365 330V620M430 330V620"/>
+          <path d="M530 355H890M530 425H890M530 495H890M530 565H890M590 330V620M680 330V620M770 330V620M850 330V620"/>
+        </g>
+        <g class="roads">
+          <path d="M48 390H952" />
+          <path d="M430 76V646" />
+          <path d="M500 76V646" />
+          <path d="M48 330H952" />
+          <path d="M48 620H952" />
+          <path d="M210 76V646" />
+          <path d="M760 76V646" />
+        </g>
+        <g class="map-labels">
+          <text x="260" y="150">RESIDENTIAL</text>
+          <text x="675" y="150">COMMERCIAL</text>
+          <text x="295" y="360">INDUSTRIAL</text>
+          <text x="710" y="360">GREEN ZONE</text>
+          <text class="road-label" x="448" y="386" transform="rotate(-90 448 386)">CENTRAL AVENUE</text>
+          <text class="road-label" x="510" y="318">CIVIC LOOP</text>
+        </g>
+        <g id="routeLayer" class="route-layer"></g>
+        <g id="particleLayer" class="particle-layer"></g>
+        <g id="pinLayer"></g>
+      </svg>
+
+      <aside id="inspector" class="inspector glass" aria-label="City and district controls">
+        <div class="inspector-header">
+          <button id="collapseInspector" class="collapse-button" type="button" aria-label="Collapse inspector">
+            <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div>
+            <span class="eyebrow">CITY OVERVIEW</span>
+            <h1>The Living City</h1>
+          </div>
+          <button id="openTelemetry" class="telemetry-button" type="button">
+            <span class="telemetry-bars"><i></i><i></i><i></i></span>
+            <span>Telemetry</span>
+          </button>
+        </div>
+
+        <section class="kpi-grid" aria-label="City summary">
+          <div class="kpi" data-key="happiness">
+            <span>Happiness</span><strong id="avgHappiness">--</strong>
+            <div class="kpi-track"><i id="barHappiness"></i></div>
+          </div>
+          <div class="kpi" data-key="traffic">
+            <span>Avg Traffic</span><strong id="avgTraffic">--</strong>
+            <div class="kpi-track"><i id="barTraffic"></i></div>
+          </div>
+          <div class="kpi" data-key="power">
+            <span>Avg Power</span><strong id="avgPower">--</strong>
+            <div class="kpi-track"><i id="barPower"></i></div>
+          </div>
+          <div class="kpi" data-key="pollution">
+            <span>Avg Pollution</span><strong id="avgPollution">--</strong>
+            <div class="kpi-track"><i id="barPollution"></i></div>
+          </div>
+        </section>
+
+        <div class="inspector-heading">
+          <h2>Districts</h2>
+          <span id="districtCount">0 zones</span>
+        </div>
+        <section id="districtsList" class="district-list" aria-label="District cards"></section>
+      </aside>
+    </section>
+  </main>
+
+  <div id="telemetryModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="telemetryTitle">
+    <button class="modal-backdrop" data-close-modal="telemetryModal" aria-label="Close telemetry"></button>
+    <section class="telemetry-panel glass">
+      <header class="modal-header">
+        <div><span class="eyebrow">LIVE ANALYTICS</span><h2 id="telemetryTitle">City Telemetry</h2></div>
+        <button class="icon-button" data-close-modal="telemetryModal" aria-label="Close">×</button>
+      </header>
+      <div class="chart-wrap"><canvas id="historyChart"></canvas></div>
+      <div class="snapshot-scrubber">
+        <div class="snapshot-header">
+          <strong id="snapshotLabel">Live</strong>
+          <button id="copySnapshot" type="button" class="copy-button">Copy Snapshot</button>
+        </div>
+        <input id="snapshotRange" type="range" min="0" max="0" value="0" step="1" aria-label="Scrub recent city snapshots" />
+        <span id="historicalBadge" class="historical-badge hidden">Historical view (polling continues)</span>
+      </div>
+      <div class="resilience-strip" aria-label="Connection resilience">
+        <div><span>API Errors</span><strong id="retryErrorCount">0</strong></div>
+        <div><span>Recovered</span><strong id="retrySuccessCount">0</strong></div>
+        <div><span>Poll Interval</span><strong>2s</strong></div>
+      </div>
+      <div class="event-log-heading"><h3>Event Log</h3><span>Newest first</span></div>
+      <ul id="eventLog" class="event-log"></ul>
+    </section>
   </div>
+
+  <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <button class="modal-backdrop" data-close-modal="detailModal" aria-label="Close district detail"></button>
+    <section class="detail-panel glass">
+      <header class="modal-header">
+        <div><span class="eyebrow">DISTRICT DETAIL</span><h2 id="detailTitle">District</h2></div>
+        <button class="icon-button" data-close-modal="detailModal" aria-label="Close">×</button>
+      </header>
+      <div id="detailBody"></div>
+    </section>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>
