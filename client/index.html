@@ -147,10 +147,13 @@
         <strong id="pollRtt">RTT -- ms</strong>
         <span id="actionLockCount">0 locks</span>
       </div>
+      <div id="sensorIndicator" class="sensor-indicator hidden" aria-live="polite">
+        <span>SENSOR</span><strong id="sensorLabel">Ortho</strong>
+      </div>
 
       <aside id="inspector" class="inspector glass" aria-label="City and district controls">
         <div class="inspector-header">
-          <button id="collapseInspector" class="collapse-button" type="button" aria-label="Collapse inspector">
+          <button id="collapseInspector" class="collapse-button" type="button" aria-label="Collapse inspector; double-click to reset dock" title="Collapse; double-click to reset dock">
             <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
           </button>
           <div>

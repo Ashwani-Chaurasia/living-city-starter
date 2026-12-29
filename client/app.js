@@ -11,6 +11,8 @@ let retryErrorCount = 0;
 let retrySuccessCount = 0;
 let snapshotHistory = [];
 let snapshotOffset = 0;
+let inspectorOffset = { x: 0, y: 0 };
+let inspectorDrag = null;
 const pinnedDistricts = new Set();
 const pendingActions = new Set();
 const flashedDistricts = new Set();
@@ -81,6 +83,108 @@ function applyMapMode(mode) {
   document.querySelectorAll("#modeToggle button").forEach((button) => {
     button.classList.toggle("active", button.dataset.mode === mapMode);
   });
+}
+
+const sensorModes = ["Ortho", "Thermal", "Radar"];
+let sensorModeIndex = 0;
+
+function applySensorMode(index) {
+  sensorModeIndex = ((index % sensorModes.length) + sensorModes.length) % sensorModes.length;
+  const stage = document.querySelector(".map-stage");
+  const label = document.getElementById("sensorLabel");
+  const indicator = document.getElementById("sensorIndicator");
+  stage?.classList.toggle("sensor-thermal", sensorModeIndex === 1);
+  stage?.classList.toggle("sensor-radar", sensorModeIndex === 2);
+  stage?.classList.toggle("sensor-ortho", sensorModeIndex === 0);
+  if (label) label.textContent = sensorModes[sensorModeIndex];
+  indicator?.classList.toggle("hidden", sensorModeIndex === 0);
+  localStorage.setItem("living-city-sensor-mode", String(sensorModeIndex));
+}
+
+function cycleSensorMode() {
+  applySensorMode(sensorModeIndex + 1);
+}
+
+function clampInspectorOffset(x, y) {
+  if (window.matchMedia("(max-width: 720px)").matches) return { x: 0, y: 0 };
+  const inspector = document.getElementById("inspector");
+  const rect = inspector.getBoundingClientRect();
+  const baseLeft = rect.left - inspectorOffset.x;
+  const baseTop = rect.top - inspectorOffset.y;
+  const width = rect.width;
+  const height = rect.height;
+  const margin = 8;
+  const minX = margin - baseLeft;
+  const maxX = window.innerWidth - margin - baseLeft - width;
+  const minY = margin - baseTop;
+  const maxY = window.innerHeight - margin - baseTop - height;
+  return {
+    x: Math.max(Math.min(x, maxX), minX),
+    y: Math.max(Math.min(y, maxY), minY),
+  };
+}
+
+function applyInspectorOffset(offset, persist = true) {
+  inspectorOffset = window.matchMedia("(max-width: 720px)").matches
+    ? { x: 0, y: 0 }
+    : clampInspectorOffset(offset.x, offset.y);
+  const inspector = document.getElementById("inspector");
+  inspector.style.transform = `translate3d(${inspectorOffset.x}px, ${inspectorOffset.y}px, 0)`;
+  if (persist) localStorage.setItem("living-city-inspector-offset", JSON.stringify(inspectorOffset));
+}
+
+function resetInspectorDock() {
+  applyInspectorOffset({ x: 0, y: 0 });
+  showToast("Inspector dock reset", "success");
+}
+
+function initializeInspectorDrag() {
+  const inspector = document.getElementById("inspector");
+  const header = inspector.querySelector(".inspector-header");
+  const grip = document.getElementById("collapseInspector");
+
+  try {
+    const saved = JSON.parse(localStorage.getItem("living-city-inspector-offset"));
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+      applyInspectorOffset(saved, false);
+    }
+  } catch {
+    applyInspectorOffset({ x: 0, y: 0 }, false);
+  }
+
+  grip.addEventListener("dblclick", (event) => {
+    event.stopPropagation();
+    resetInspectorDock();
+  });
+
+  header.addEventListener("pointerdown", (event) => {
+    if (window.matchMedia("(max-width: 720px)").matches) return;
+    if (event.target.closest("button")) return;
+    inspectorDrag = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      offsetX: inspectorOffset.x,
+      offsetY: inspectorOffset.y,
+    };
+    header.setPointerCapture(event.pointerId);
+    inspector.classList.add("dragging");
+  });
+
+  header.addEventListener("pointermove", (event) => {
+    if (!inspectorDrag || inspectorDrag.pointerId !== event.pointerId) return;
+    const x = inspectorDrag.offsetX + event.clientX - inspectorDrag.startX;
+    const y = inspectorDrag.offsetY + event.clientY - inspectorDrag.startY;
+    applyInspectorOffset({ x, y });
+  });
+
+  const endDrag = (event) => {
+    if (!inspectorDrag || inspectorDrag.pointerId !== event.pointerId) return;
+    inspectorDrag = null;
+    inspector.classList.remove("dragging");
+  };
+  header.addEventListener("pointerup", endDrag);
+  header.addEventListener("pointercancel", endDrag);
 }
 
 function filteredDistricts() {
@@ -720,6 +824,8 @@ async function poll() {
 
 initializeTheme();
 applyMapMode(mapMode);
+applySensorMode(Number(localStorage.getItem("living-city-sensor-mode") || 0));
+initializeInspectorDrag();
 updateResilienceCounter();
 document.querySelectorAll("#modeToggle button").forEach((button) => {
   button.addEventListener("click", () => applyMapMode(button.dataset.mode));
@@ -773,6 +879,11 @@ document.addEventListener("keydown", (event) => {
     toggleXray();
     return;
   }
+  if (event.altKey && event.key.toLowerCase() === "l") {
+    event.preventDefault();
+    cycleSensorMode();
+    return;
+  }
   if (event.key === "Escape") {
     if (!document.getElementById("commandPalette").classList.contains("hidden")) {
       closeCommandPalette();
@@ -791,6 +902,7 @@ document.addEventListener("keydown", (event) => {
 
 poll();
 setInterval(poll, 2000);
+window.addEventListener("resize", () => applyInspectorOffset(inspectorOffset, false));
 setInterval(() => {
   renderAlertStrip(cityData?.districts || []);
   renderDistricts();
