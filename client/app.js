@@ -19,6 +19,10 @@ const flashedDistricts = new Set();
 let xrayEnabled = false;
 let lastPollRtt = null;
 const traceEvents = [];
+let view3dEnabled = localStorage.getItem("living-city-view-3d") === "true";
+let vehicleFrameId = null;
+let vehicleLastFrame = null;
+let vehicleSprites = [];
 
 const mapPositions = {
   residential: { x: 520, y: 250 },
@@ -83,6 +87,18 @@ function applyMapMode(mode) {
   document.querySelectorAll("#modeToggle button").forEach((button) => {
     button.classList.toggle("active", button.dataset.mode === mapMode);
   });
+}
+
+function applyView3d(enabled) {
+  view3dEnabled = Boolean(enabled);
+  localStorage.setItem("living-city-view-3d", String(view3dEnabled));
+  const stage = document.querySelector(".map-stage");
+  const toggle = document.getElementById("toggle3d");
+  stage?.classList.toggle("view-3d", view3dEnabled);
+  if (toggle) {
+    toggle.classList.toggle("active", view3dEnabled);
+    toggle.setAttribute("aria-pressed", String(view3dEnabled));
+  }
 }
 
 const sensorModes = ["Ortho", "Thermal", "Radar"];
@@ -322,32 +338,111 @@ function metricMarkup(label, value) {
   return `<div class="card-metric"><span>${label}</span><strong class="text-${levelClass(value)}">${value}</strong></div>`;
 }
 
+function startVehicleAnimation() {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (vehicleFrameId) cancelAnimationFrame(vehicleFrameId);
+    vehicleFrameId = null;
+    drawVehicleFrame();
+    return;
+  }
+  const routes = [
+    { p0: { x: 48, y: 390 }, p1: { x: 952, y: 390 }, districtId: "commercial" },
+    { p0: { x: 430, y: 76 }, p1: { x: 430, y: 646 }, districtId: "residential" },
+    { p0: { x: 500, y: 76 }, p1: { x: 500, y: 646 }, districtId: "industrial" },
+    { p0: { x: 48, y: 330 }, p1: { x: 952, y: 330 }, districtId: "residential" },
+    { p0: { x: 48, y: 620 }, p1: { x: 952, y: 620 }, districtId: "green" },
+    { p0: { x: 210, y: 76 }, p1: { x: 210, y: 646 }, districtId: "commercial" },
+    { p0: { x: 760, y: 76 }, p1: { x: 760, y: 646 }, districtId: "green" },
+  ];
+  vehicleSprites = [];
+  routes.forEach((route, routeIndex) => {
+    const district = cityData.districts.find((item) => item.id === route.districtId);
+    const traffic = district?.traffic ?? 40;
+    const count = Math.max(2, Math.min(6, Math.round(1 + traffic / 22)));
+    for (let index = 0; index < count; index += 1) {
+      vehicleSprites.push({
+        route,
+        districtId: route.districtId,
+        progress: ((index + routeIndex * 0.31) % count) / count,
+        type: (index + routeIndex) % 4 === 0 ? "bus" : "car",
+        direction: (routeIndex + index) % 2 ? -1 : 1,
+        offset: ((index * 17) % 9) - 4,
+      });
+    }
+  });
+  if (vehicleFrameId) cancelAnimationFrame(vehicleFrameId);
+  vehicleLastFrame = null;
+  vehicleFrameId = requestAnimationFrame(vehicleLoop);
+}
+
+function vehicleLoop(timestamp) {
+  const canvas = document.getElementById("vehicleCanvas");
+  if (!canvas) { vehicleFrameId = null; return; }
+  const delta = vehicleLastFrame == null ? 0 : Math.min(32, timestamp - vehicleLastFrame);
+  vehicleLastFrame = timestamp;
+  drawVehicleFrame(delta);
+  vehicleFrameId = requestAnimationFrame(vehicleLoop);
+}
+
+function drawVehicleFrame(delta = 0) {
+  const canvas = document.getElementById("vehicleCanvas");
+  if (!canvas || !cityData) return;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(rect.width * dpr) || canvas.height !== Math.round(rect.height * dpr)) {
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr * rect.width / 1000, 0, 0, dpr * rect.height / 700, 0, 0);
+  ctx.clearRect(0, 0, 1000, 700);
+
+  vehicleSprites.forEach((vehicle) => {
+    const district = cityData.districts.find((item) => item.id === vehicle.districtId);
+    if (!district || !district.powerOn) return;
+    const traffic = district.traffic;
+    const speed = (0.018 + (100 - traffic) * 0.00028) * vehicle.direction;
+    if (delta > 0 && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      vehicle.progress += speed * (delta / 1000);
+      if (vehicle.progress > 1.08) vehicle.progress = -0.08;
+      if (vehicle.progress < -0.08) vehicle.progress = 1.08;
+    }
+    const t = Math.max(0, Math.min(1, vehicle.progress));
+    const route = vehicle.route;
+    const dx = route.p1.x - route.p0.x;
+    const dy = route.p1.y - route.p0.y;
+    const length = Math.hypot(dx, dy);
+    const angle = Math.atan2(dy, dx);
+    const x = route.p0.x + dx * t;
+    const y = route.p0.y + dy * t;
+    const normalX = length ? -dy / length : 0;
+    const normalY = length ? dx / length : 0;
+    const px = x + normalX * vehicle.offset;
+    const py = y + normalY * vehicle.offset;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(angle);
+    if (vehicle.type === "bus") {
+      ctx.fillStyle = "#d7dde2";
+      ctx.fillRect(-6, -3.2, 12, 6.4);
+      ctx.fillStyle = "#587f91";
+      ctx.fillRect(-3.5, -2.5, 7, 2);
+    } else {
+      ctx.fillStyle = levelColor(traffic);
+      ctx.fillRect(-4, -2.2, 8, 4.4);
+      ctx.fillStyle = "#dfe9ed";
+      ctx.fillRect(-1.5, -1.7, 3, 3);
+    }
+    ctx.restore();
+  });
+}
+
 function renderFlowParticles() {
   const particleLayer = document.getElementById("particleLayer");
   if (!particleLayer || !cityData) return;
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    particleLayer.innerHTML = "";
-    return;
-  }
-  const roads = [
-    "M48 390H952",
-    "M430 76V646",
-    "M500 76V646",
-    "M48 330H952",
-    "M48 620H952",
-    "M210 76V646",
-    "M760 76V646",
-  ];
-  const districtIds = ["commercial", "residential", "industrial", "residential", "green", "commercial", "green"];
-  particleLayer.innerHTML = roads.map((path, roadIndex) => {
-    const district = cityData.districts.find((item) => item.id === districtIds[roadIndex]);
-    if (!district) return "";
-    const duration = Math.max(3.2, 8.2 - district.traffic * 0.055);
-    const dimmed = !district.powerOn;
-    return `<circle class="flow-particle ${dimmed ? "dimmed" : ""}" r="2.2">
-      <animateMotion dur="${duration.toFixed(1)}s" repeatCount="indefinite" path="${path}" begin="${(-roadIndex * 0.7).toFixed(1)}s"/>
-    </circle>`;
-  }).join("");
+  particleLayer.innerHTML = "";
+  startVehicleAnimation();
 }
 
 function renderTelemetryArcs() {
@@ -695,6 +790,8 @@ function updateXrayHud() {
   const rtt = document.getElementById("pollRtt");
   const locks = document.getElementById("actionLockCount");
   if (rtt) rtt.textContent = `RTT ${lastPollRtt == null ? "--" : lastPollRtt} ms`;
+  const drawerRtt = document.getElementById("pollRttDrawer");
+  if (drawerRtt) drawerRtt.textContent = `${lastPollRtt == null ? "--" : lastPollRtt} ms`;
   if (locks) locks.textContent = `${pendingActions.size} lock${pendingActions.size === 1 ? "" : "s"}`;
   hud?.classList.toggle("hidden", !xrayEnabled);
   if (xrayEnabled) renderXray();
@@ -727,21 +824,26 @@ function renderXray() {
 }
 
 function exportTrace() {
-  const trace = {
-    exportedAt: new Date().toISOString(),
+  const exportedAt = new Date().toISOString();
+  const header = {
+    type: "trace_header",
+    exportedAt,
     pollRttMs: lastPollRtt,
     retryErrors: retryErrorCount,
     successfulRecoveries: retrySuccessCount,
     pendingActionLocks: [...pendingActions],
     pinnedDistricts: [...pinnedDistricts],
-    snapshotHistory,
-    clientEvents: traceEvents,
   };
-  const blob = new Blob([JSON.stringify(trace, null, 2)], { type: "application/json" });
+  const lines = [
+    header,
+    ...snapshotHistory.map((snapshot) => ({ type: "snapshot", ...snapshot })),
+    ...traceEvents.map((event) => ({ type: "client_event", ...event })),
+  ].map((line) => JSON.stringify(line)).join("\n");
+  const blob = new Blob([lines + "\n"], { type: "application/x-ndjson" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `living-city-trace-${Date.now()}.json`;
+  anchor.download = `living-city-trace-${Date.now()}.jsonl`;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
@@ -831,12 +933,15 @@ async function poll() {
 
 initializeTheme();
 applyMapMode(mapMode);
+applyView3d(view3dEnabled);
 applySensorMode(Number(localStorage.getItem("living-city-sensor-mode") || 0));
 initializeInspectorDrag();
 updateResilienceCounter();
 document.querySelectorAll("#modeToggle button").forEach((button) => {
   button.addEventListener("click", () => applyMapMode(button.dataset.mode));
 });
+document.getElementById("toggle3d").addEventListener("click", () => applyView3d(!view3dEnabled));
+document.getElementById("resetView").addEventListener("click", () => applyView3d(false));
 document.getElementById("filterSelect").addEventListener("change", renderDistricts);
 document.getElementById("sortSelect").addEventListener("change", renderDistricts);
 document.getElementById("themeToggle").addEventListener("click", () => {
@@ -923,6 +1028,7 @@ document.addEventListener("keydown", (event) => {
 poll();
 setInterval(poll, 2000);
 window.addEventListener("resize", () => applyInspectorOffset(inspectorOffset, false));
+window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener?.("change", () => startVehicleAnimation());
 setInterval(() => {
   renderAlertStrip(cityData?.districts || []);
   renderDistricts();

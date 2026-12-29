@@ -56,7 +56,23 @@ button, select { cursor: pointer; }
   position: relative;
   overflow: hidden;
   background: var(--map-base);
+  perspective: 1100px;
 }
+.vehicle-canvas {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transition: transform .35s cubic-bezier(.2,.75,.25,1);
+  transform-origin: 50% 58%;
+}
+.map-stage.view-3d .city-map,
+.map-stage.view-3d .vehicle-canvas {
+  transform: rotateX(7deg) scale(.965);
+}
+.map-stage.view-3d .city-map { transform-origin: 50% 58%; }
 .map-stage.map-mode {
   --map-base: #edf1f3;
   background: #edf1f3;
@@ -195,7 +211,7 @@ html[data-theme="dark"] .pin-sublabel { fill: #d4dde6; }
 .command-bar {
   position: fixed; z-index: 20; top: 18px; left: 50%; transform: translateX(-50%);
   width: min(980px, calc(100% - 36px)); height: 58px; border-radius: 22px;
-  display: grid; grid-template-columns: 118px 260px 116px 178px; align-items: center; gap: 10px; padding: 7px 8px 7px 14px;
+  display: grid; grid-template-columns: 118px 260px 116px 108px 178px; align-items: center; gap: 10px; padding: 7px 8px 7px 14px;
   background: rgba(255, 255, 255, .82);
 }
 .brand-mark { display: flex; align-items: center; gap: 8px; }
@@ -231,6 +247,30 @@ html[data-theme="dark"] .pin-sublabel { fill: #d4dde6; }
   font-weight: 800;
 }
 .mode-toggle button.active {
+  background: var(--surface-solid);
+  color: var(--text);
+  box-shadow: 0 3px 10px rgba(31,42,52,.10);
+}
+.view-toggle {
+  height: 40px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--surface-2);
+  padding: 3px;
+}
+.view-toggle button {
+  min-width: 0;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 800;
+}
+.view-toggle button.active {
   background: var(--surface-solid);
   color: var(--text);
   box-shadow: 0 3px 10px rgba(31,42,52,.10);
@@ -643,10 +683,11 @@ html[data-theme="dark"] .card-metric span { color: #b8c3cf; }
 .inspector.collapsed .kpi-grid, .inspector.collapsed .inspector-heading, .inspector.collapsed .district-list { display: none; }
 .inspector.collapsed .collapse-button svg { transform: rotate(180deg); }
 @media (max-width: 720px) {
-  .command-bar { top: 8px; width: calc(100% - 16px); height: 58px; grid-template-columns: 44px 116px 76px auto 40px; padding: 7px; gap: 5px; }
+  .command-bar { top: 8px; width: calc(100% - 16px); height: 58px; grid-template-columns: 44px 116px 76px 76px auto; padding: 7px; gap: 5px; }
   .brand-mark > span:last-child { display: flex; }.brand-mark strong { font-size: 12px; }.brand-mark small { font-size: 10px; }
   .command-controls { grid-template-columns: 1fr 1fr; }.command-controls select { width: 116px; font-size: 9px; }.command-controls select#sortSelect { display: none; }
   .mode-toggle { width: 76px; }
+  .view-toggle { width: 76px; }.view-toggle button:last-child { display: none; }
   .hero-search { top: 112px; }
   .search-tabs button { padding: 0 8px; }
   .live-pill { width: 40px; justify-content: center; padding: 0; }.live-pill span:last-child { display: none; }

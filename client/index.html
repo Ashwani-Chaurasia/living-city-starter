@@ -75,6 +75,11 @@
         <button type="button" data-mode="satellite" class="active">Satellite</button>
       </div>
 
+      <div class="view-toggle" id="viewToggle" role="group" aria-label="Map view">
+        <button type="button" id="toggle3d" aria-pressed="false">3D</button>
+        <button type="button" id="resetView" title="Reset view">Reset</button>
+      </div>
+
       <div class="command-actions">
         <div id="liveStatus" class="live-pill">
           <span class="live-dot"></span>
@@ -167,6 +172,7 @@
         <g id="xrayLayer" class="xray-layer"></g>
         <g id="pinLayer"></g>
       </svg>
+      <canvas id="vehicleCanvas" class="vehicle-canvas" aria-hidden="true"></canvas>
       <div id="xrayHud" class="xray-hud hidden" aria-live="polite">
         <span>X-RAY</span>
         <strong id="pollRtt">RTT -- ms</strong>
@@ -237,7 +243,7 @@
         </div>
         <div class="drawer-tools">
           <button id="toggleXray" type="button" class="copy-button">X-Ray: Off <kbd>Alt+X</kbd></button>
-          <button id="exportTrace" type="button" class="copy-button">Export Trace</button>
+          <button id="exportTrace" type="button" class="copy-button">Export Trace <kbd>JSONL</kbd></button>
         </div>
         <input id="snapshotRange" type="range" min="0" max="0" value="0" step="1" aria-label="Scrub recent city snapshots" />
         <span id="historicalBadge" class="historical-badge hidden">Historical view (polling continues)</span>
@@ -245,7 +251,7 @@
       <div class="resilience-strip" aria-label="Connection resilience">
         <div><span>API Errors</span><strong id="retryErrorCount">0</strong></div>
         <div><span>Recovered</span><strong id="retrySuccessCount">0</strong></div>
-        <div><span>Poll Interval</span><strong>2s</strong></div>
+        <div><span>Last RTT</span><strong id="pollRttDrawer">-- ms</strong></div>
       </div>
       <div class="event-log-heading"><h3>Event Log</h3><span>Newest first</span></div>
       <ul id="eventLog" class="event-log"></ul>
