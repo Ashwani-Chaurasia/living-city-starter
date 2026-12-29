@@ -9,6 +9,9 @@ let searchQuery = "";
 let mapMode = localStorage.getItem("living-city-map-mode") || "satellite";
 let retryErrorCount = 0;
 let retrySuccessCount = 0;
+let snapshotHistory = [];
+let snapshotOffset = 0;
+const pinnedDistricts = new Set();
 const pendingActions = new Set();
 const flashedDistricts = new Set();
 
@@ -134,6 +137,12 @@ function renderDistricts() {
   if (!cityData) return;
   const districts = filteredDistricts();
   document.getElementById("districtCount").textContent = `${districts.length} zone${districts.length === 1 ? "" : "s"}`;
+  const pinToggle = document.getElementById("pinSelectedToggle");
+  if (pinToggle) {
+    const isPinned = selectedDistrictId && pinnedDistricts.has(selectedDistrictId);
+    pinToggle.textContent = isPinned ? "Unpin District" : "Pin District";
+    pinToggle.classList.toggle("active", Boolean(isPinned));
+  }
   const list = document.getElementById("districtsList");
 
   if (!districts.length) {
@@ -155,7 +164,10 @@ function renderDistricts() {
         <article class="${classes}" data-id="${district.id}">
           <div class="district-card-header">
             <h3>${district.name}</h3>
-            <span class="status-label ${district.powerOn ? "" : "off"}"><i></i>${district.powerOn ? "Power On" : "Power Off"}</span>
+            <span class="status-label ${district.powerOn ? "" : "off"}">
+              ${pinnedDistricts.has(district.id) ? `<b class="pin-indicator" title="Pinned District">PIN</b>` : ""}
+              <i></i>${district.powerOn ? "Power On" : "Power Off"}
+            </span>
           </div>
           ${eventTag}
           <div class="card-metrics">
@@ -164,9 +176,15 @@ function renderDistricts() {
             ${metricMarkup("Pollution", district.pollution)}
           </div>
           <div class="card-actions">
-            <button class="action-btn" data-action="add_bus" data-district="${district.id}" ${busy ? "disabled" : ""}>Add Bus</button>
-            <button class="action-btn" data-action="plant_trees" data-district="${district.id}" ${busy || !district.powerOn ? "disabled" : ""}>Trees</button>
-            <button class="action-btn" data-action="toggle_power" data-district="${district.id}" ${busy ? "disabled" : ""}>${district.powerOn ? "Power Off" : "Power On"}</button>
+            <button class="action-btn" data-action="add_bus" data-district="${district.id}" ${busy ? "disabled" : ""}>
+              <span>Add Bus</span><small class="effect-tag">UI hint: traffic −20</small>
+            </button>
+            <button class="action-btn" data-action="plant_trees" data-district="${district.id}" ${busy || !district.powerOn ? "disabled" : ""}>
+              <span>Trees</span><small class="effect-tag">UI hint: pollution −15</small>
+            </button>
+            <button class="action-btn" data-action="toggle_power" data-district="${district.id}" ${busy ? "disabled" : ""}>
+              <span>${district.powerOn ? "Power Off" : "Power On"}</span><small class="effect-tag">UI hint: ${district.powerOn ? "power & service off" : "power restores"}</small>
+            </button>
           </div>
         </article>`;
     }).join("");
@@ -200,6 +218,10 @@ function metricMarkup(label, value) {
 function renderFlowParticles() {
   const particleLayer = document.getElementById("particleLayer");
   if (!particleLayer || !cityData) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    particleLayer.innerHTML = "";
+    return;
+  }
   const roads = [
     "M48 390H952",
     "M430 76V646",
@@ -361,7 +383,19 @@ function updateDetailModal() {
       ${detailMetric("Traffic", district.traffic)}
       ${detailMetric("Power", district.power)}
       ${detailMetric("Pollution", district.pollution)}
+    </div>
+    <div class="detail-actions">
+      <button id="pinDistrictToggle" type="button" class="copy-button ${pinnedDistricts.has(district.id) ? "active" : ""}">
+        ${pinnedDistricts.has(district.id) ? "Unpin District" : "Pin District"}
+      </button>
+      <button id="copyDetailSnapshot" type="button" class="copy-button">Copy Snapshot</button>
     </div>`;
+  document.getElementById("pinDistrictToggle").addEventListener("click", () => {
+    pinnedDistricts.has(district.id) ? pinnedDistricts.delete(district.id) : pinnedDistricts.add(district.id);
+    updateDetailModal();
+    renderDistricts();
+  });
+  document.getElementById("copyDetailSnapshot").addEventListener("click", () => copySnapshot());
 }
 
 function detailMetric(label, value) {
@@ -398,6 +432,7 @@ async function fetchCity() {
   const response = await fetch(`${API}/api/city`);
   if (!response.ok) throw new Error("City fetch failed");
   cityData = await response.json();
+  captureSnapshot();
   renderSummary(cityData.summary);
   renderAlertStrip(cityData.districts);
   renderDistricts();
@@ -469,6 +504,73 @@ async function fetchHistory() {
   updateChartTheme();
 }
 
+function captureSnapshot() {
+  if (!cityData) return;
+  snapshotHistory.unshift({
+    timestamp: Date.now(),
+    districts: cityData.districts.map((district) => ({
+      ...district,
+      activeEvent: district.activeEvent ? { ...district.activeEvent } : null,
+    })),
+    summary: { ...cityData.summary },
+  });
+  snapshotHistory = snapshotHistory.slice(0, 12);
+  updateSnapshotScrubber();
+  if (snapshotOffset > 0) {
+    cityData = snapshotHistory[snapshotOffset] || snapshotHistory[0];
+    renderSummary(cityData.summary);
+    renderDistricts();
+    updateDetailModal();
+  }
+}
+
+function updateSnapshotScrubber() {
+  const range = document.getElementById("snapshotRange");
+  const label = document.getElementById("snapshotLabel");
+  const badge = document.getElementById("historicalBadge");
+  if (!range || !label || !badge) return;
+  range.max = String(Math.max(0, snapshotHistory.length - 1));
+  range.value = String(snapshotOffset);
+  if (snapshotOffset === 0) {
+    label.textContent = "Live";
+    badge.classList.add("hidden");
+  } else {
+    const snapshot = snapshotHistory[snapshotOffset];
+    label.textContent = snapshot ? `-${snapshotOffset * 2}s` : "Historical";
+    badge.classList.remove("hidden");
+  }
+}
+
+function showSnapshot(snapshotOffsetValue) {
+  snapshotOffset = snapshotOffsetValue;
+  if (!snapshotHistory.length) return;
+  const snapshot = snapshotHistory[snapshotOffset] || snapshotHistory[0];
+  cityData = snapshot;
+  renderSummary(snapshot.summary);
+  renderDistricts();
+  updateDetailModal();
+  updateSnapshotScrubber();
+}
+
+async function copySnapshot() {
+  const snapshot = snapshotOffset > 0 && snapshotHistory[snapshotOffset]
+    ? snapshotHistory[snapshotOffset]
+    : snapshotHistory[0] || cityData;
+  const payload = JSON.stringify({
+    capturedAt: snapshot?.timestamp ? new Date(snapshot.timestamp).toISOString() : new Date().toISOString(),
+    historicalOffsetSeconds: snapshotOffset * 2,
+    view: snapshotOffset ? "historical" : "live",
+    summary: snapshot?.summary || cityData?.summary,
+    districts: snapshot?.districts || cityData?.districts,
+  }, null, 2);
+  try {
+    await navigator.clipboard.writeText(payload);
+    showToast("Snapshot copied", "success");
+  } catch {
+    showToast("Clipboard unavailable", "error");
+  }
+}
+
 function updateResilienceCounter() {
   const errors = document.getElementById("retryErrorCount");
   const successes = document.getElementById("retrySuccessCount");
@@ -506,6 +608,22 @@ document.getElementById("themeToggle").addEventListener("click", () => {
   applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 });
 document.getElementById("openTelemetry").addEventListener("click", () => openModal("telemetryModal"));
+document.getElementById("snapshotRange").addEventListener("input", (event) => {
+  showSnapshot(Number(event.target.value));
+});
+document.getElementById("copySnapshot").addEventListener("click", () => copySnapshot());
+document.getElementById("pinSelectedToggle").addEventListener("click", () => {
+  if (!selectedDistrictId) {
+    const first = filteredDistricts()[0];
+    if (first) selectedDistrictId = first.id;
+  }
+  if (!selectedDistrictId) return;
+  pinnedDistricts.has(selectedDistrictId)
+    ? pinnedDistricts.delete(selectedDistrictId)
+    : pinnedDistricts.add(selectedDistrictId);
+  renderDistricts();
+  updateDetailModal();
+});
 document.getElementById("collapseInspector").addEventListener("click", () => {
   document.getElementById("inspector").classList.toggle("collapsed");
 });
