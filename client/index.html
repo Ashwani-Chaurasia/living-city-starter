@@ -13,6 +13,28 @@
     <p>Connecting to the city grid</p>
   </div>
 
+  <div id="shortcutsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
+    <button class="modal-backdrop" data-close-modal="shortcutsModal" aria-label="Close shortcuts"></button>
+    <section class="shortcuts-panel glass">
+      <header class="modal-header">
+        <div><span class="eyebrow">KEYBOARD</span><h2 id="shortcutsTitle">Shortcuts</h2></div>
+        <button class="icon-button" data-close-modal="shortcutsModal" aria-label="Close shortcuts">×</button>
+      </header>
+      <div class="shortcut-list">
+        <div><span>Focus Residential</span><kbd>1</kbd></div>
+        <div><span>Focus Commercial</span><kbd>2</kbd></div>
+        <div><span>Focus Industrial</span><kbd>3</kbd></div>
+        <div><span>Focus Green Zone</span><kbd>4</kbd></div>
+        <div><span>Command palette</span><kbd>Ctrl + K</kbd></div>
+        <div><span>Telemetry X-Ray</span><kbd>Alt + X</kbd></div>
+        <div><span>Cycle sensor lens</span><kbd>Alt + L</kbd></div>
+        <div><span>Close menus / modals</span><kbd>Esc</kbd></div>
+        <div><span>Toggle this menu</span><kbd>?</kbd></div>
+      </div>
+      <p class="shortcut-note">Drag the inspector header to move it. Double-click the grip to reset the dock position.</p>
+    </section>
+  </div>
+
   <div id="commandPalette" class="command-palette hidden" role="dialog" aria-modal="true" aria-label="Quick commands">
     <button class="palette-backdrop" type="button" aria-label="Close command palette"></button>
     <section class="palette-panel glass">
@@ -60,6 +82,9 @@
         </div>
         <button id="themeToggle" class="icon-button" type="button" aria-label="Switch to dark theme" title="Toggle theme">
           <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg>
+        </button>
+        <button id="shortcutsButton" class="icon-button shortcuts-button" type="button" aria-label="Open keyboard shortcuts" title="Keyboard shortcuts (?)">
+          <span>?</span>
         </button>
       </div>
     </header>

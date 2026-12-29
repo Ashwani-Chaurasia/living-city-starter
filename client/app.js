@@ -773,6 +773,13 @@ function closeCommandPalette() {
   document.getElementById("commandPalette").classList.add("hidden");
 }
 
+function toggleShortcuts() {
+  const modal = document.getElementById("shortcutsModal");
+  if (modal.classList.contains("hidden")) openModal("shortcutsModal");
+  else closeModal("shortcutsModal");
+  if (!modal.classList.contains("hidden")) modal.querySelector("[data-close-modal]")?.focus();
+}
+
 function renderCommandList(query) {
   const list = document.getElementById("commandList");
   const needle = query.trim().toLowerCase();
@@ -836,6 +843,7 @@ document.getElementById("themeToggle").addEventListener("click", () => {
   applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
 });
 document.getElementById("openTelemetry").addEventListener("click", () => openModal("telemetryModal"));
+document.getElementById("shortcutsButton").addEventListener("click", toggleShortcuts);
 document.getElementById("toggleXray").addEventListener("click", () => toggleXray());
 document.getElementById("exportTrace").addEventListener("click", () => exportTrace());
 document.getElementById("snapshotRange").addEventListener("input", (event) => {
@@ -869,6 +877,14 @@ document.getElementById("commandInput").addEventListener("keydown", (event) => {
 });
 document.querySelector(".palette-backdrop").addEventListener("click", closeCommandPalette);
 document.addEventListener("keydown", (event) => {
+  const target = event.target;
+  const isTextEntry = target instanceof HTMLElement &&
+    (target.matches("input, textarea, select") || target.isContentEditable);
+  if (!isTextEntry && event.key === "?") {
+    event.preventDefault();
+    toggleShortcuts();
+    return;
+  }
   if (event.ctrlKey && (event.key.toLowerCase() === "k" || event.code === "KeyK")) {
     event.preventDefault();
     openCommandPalette();
@@ -885,6 +901,10 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key === "Escape") {
+    if (!document.getElementById("shortcutsModal").classList.contains("hidden")) {
+      closeModal("shortcutsModal");
+      return;
+    }
     if (!document.getElementById("commandPalette").classList.contains("hidden")) {
       closeCommandPalette();
       return;

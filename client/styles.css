@@ -194,8 +194,8 @@ html[data-theme="dark"] .pin-sublabel { fill: #d4dde6; }
 @keyframes pinPulse { 0% { r: 18; opacity: .75 } 100% { r: 34; opacity: 0 } }
 .command-bar {
   position: fixed; z-index: 20; top: 18px; left: 50%; transform: translateX(-50%);
-  width: min(920px, calc(100% - 36px)); height: 58px; border-radius: 22px;
-  display: grid; grid-template-columns: 118px 260px 116px 130px; align-items: center; gap: 10px; padding: 7px 8px 7px 14px;
+  width: min(980px, calc(100% - 36px)); height: 58px; border-radius: 22px;
+  display: grid; grid-template-columns: 118px 260px 116px 178px; align-items: center; gap: 10px; padding: 7px 8px 7px 14px;
   background: rgba(255, 255, 255, .82);
 }
 .brand-mark { display: flex; align-items: center; gap: 8px; }
@@ -246,6 +246,7 @@ select {
 .live-pill.offline .live-dot { background: var(--red); box-shadow: 0 0 0 4px rgba(217,74,74,.12); }
 .icon-button { width: 40px; height: 40px; border-radius: 11px; border: 1px solid var(--hairline); background: var(--surface-2); color: var(--text); display: grid; place-items: center; font-size: 24px; }
 .icon-button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.shortcuts-button { font-size: 16px; font-weight: 800; }
 .hero-search {
   position: absolute;
   z-index: 5;
@@ -555,6 +556,45 @@ html[data-theme="dark"] .card-metric span { color: #b8c3cf; }
 .command-list button:hover { background: var(--surface-2); }
 .command-list kbd { color: var(--muted); }
 .command-empty { padding: 12px; color: var(--muted); font-size: 11px; }
+.shortcuts-panel {
+  position: relative;
+  z-index: 71;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  border-radius: 18px;
+  padding: 16px;
+  overflow: hidden;
+}
+.shortcut-list { display: grid; gap: 5px; }
+.shortcut-list > div {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: var(--surface-2);
+  padding: 7px 9px;
+  font-size: 11px;
+  color: var(--text);
+}
+.shortcut-list kbd {
+  min-width: 34px;
+  padding: 3px 6px;
+  border: 1px solid var(--hairline);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--surface-solid);
+  color: #475569;
+  font: 750 9px/1.2 "Segoe UI", sans-serif;
+  text-align: center;
+}
+.shortcut-note {
+  margin: 10px 2px 0;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.5;
+}
 .pin-indicator {
   padding: 2px 4px;
   border-radius: 5px;
@@ -603,7 +643,7 @@ html[data-theme="dark"] .card-metric span { color: #b8c3cf; }
 .inspector.collapsed .kpi-grid, .inspector.collapsed .inspector-heading, .inspector.collapsed .district-list { display: none; }
 .inspector.collapsed .collapse-button svg { transform: rotate(180deg); }
 @media (max-width: 720px) {
-  .command-bar { top: 8px; width: calc(100% - 16px); height: 58px; grid-template-columns: 44px 116px 76px auto; padding: 7px; gap: 5px; }
+  .command-bar { top: 8px; width: calc(100% - 16px); height: 58px; grid-template-columns: 44px 116px 76px auto 40px; padding: 7px; gap: 5px; }
   .brand-mark > span:last-child { display: flex; }.brand-mark strong { font-size: 12px; }.brand-mark small { font-size: 10px; }
   .command-controls { grid-template-columns: 1fr 1fr; }.command-controls select { width: 116px; font-size: 9px; }.command-controls select#sortSelect { display: none; }
   .mode-toggle { width: 76px; }
